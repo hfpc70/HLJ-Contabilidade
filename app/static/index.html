@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HLJ Contabilidade · Leitura de faturas</title>
+<style>
+  :root { --tinta:#1d2733; --suave:#5b6b7c; --linha:#dfe5ec; --fundo:#f5f7fa; --acento:#1f5fae;
+          --erro:#b3261e; --erro-f:#fdecea; --aviso:#8a5a00; --aviso-f:#fff5e0; --ok:#1e7a3c; --ok-f:#e6f4ea; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--tinta); background:var(--fundo); }
+  header { background:#fff; border-bottom:1px solid var(--linha); padding:14px 24px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 auto 0 0; }
+  header label { font-size:13px; color:var(--suave); }
+  input, select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--linha); border-radius:6px; background:#fff; color:inherit; }
+  main { max-width:1100px; margin:24px auto; padding:0 16px; display:grid; gap:16px; }
+  .cartao { background:#fff; border:1px solid var(--linha); border-radius:10px; padding:18px 20px; }
+  .cartao h2 { font-size:15px; margin:0 0 12px; }
+  #zona { border:2px dashed #b8c4d1; border-radius:10px; padding:28px; text-align:center; cursor:pointer; color:var(--suave); }
+  #zona.ativa { border-color:var(--acento); background:#eef4fc; }
+  .linha-opcoes { display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-top:12px; font-size:14px; }
+  details summary { cursor:pointer; color:var(--acento); font-size:14px; margin-top:12px; }
+  textarea { width:100%; min-height:70px; font-family:ui-monospace,monospace; font-size:12px; margin-top:8px; }
+  button { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--acento); background:#fff; color:var(--acento); cursor:pointer; }
+  button.principal { background:var(--acento); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .grelha { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:10px 18px; }
+  .campo small { display:block; color:var(--suave); font-size:12px; }
+  .campo span { font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--linha); }
+  th { color:var(--suave); font-weight:600; font-size:12px; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tfoot td { font-weight:600; }
+  .alerta { padding:8px 12px; border-radius:6px; margin:6px 0; font-size:14px; }
+  .alerta.erro { background:var(--erro-f); color:var(--erro); }
+  .alerta.aviso { background:var(--aviso-f); color:var(--aviso); }
+  .alerta.ok { background:var(--ok-f); color:var(--ok); }
+  .etiqueta { display:inline-block; font-size:12px; padding:2px 8px; border-radius:99px; background:#eef4fc; color:var(--acento); margin-left:6px; }
+  .ajustes { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px 16px; margin:14px 0; }
+  .ajustes label { font-size:13px; color:var(--suave); display:flex; flex-direction:column; gap:4px; }
+  .acoes { display:flex; gap:10px; justify-content:flex-end; margin-top:14px; }
+  .escondido { display:none; }
+  #espera { color:var(--suave); }
+</style>
+</head>
+<body>
+<header>
+  <h1>HLJ Contabilidade · Leitura de faturas <span class="etiqueta">protótipo</span></h1>
+  <label>NIF da empresa cliente <input id="nifEntidade" maxlength="9" size="11" placeholder="ex.: 509999999"></label>
+  <label>Utilizador <input id="utilizador" size="12" placeholder="nome do CC"></label>
+</header>
+
+<main>
+  <section class="cartao">
+    <h2>1. Carregar fatura de compra</h2>
+    <div id="zona" tabindex="0">Arraste um PDF ou fotografia da fatura para aqui, ou clique para escolher.<br>
+      <small>O sistema procura primeiro o QR code. Sem QR, usa a leitura por IA (se estiver ligada).</small></div>
+    <input type="file" id="ficheiro" accept="application/pdf,image/*" class="escondido">
+    <div class="linha-opcoes">
+      <label><input type="checkbox" id="completarIA"> Completar com IA o nome do fornecedor e o descritivo</label>
+      <span id="estadoIA"></span>
+    </div>
+    <details>
+      <summary>Ou colar o texto do QR code</summary>
+      <textarea id="textoQR" placeholder="A:123456789*B:...*C:PT*D:FT*..."></textarea>
+      <button id="lerTexto">Ler texto do QR</button>
+    </details>
+    <p id="espera" class="escondido">A ler o documento…</p>
+    <div id="erroLeitura"></div>
+  </section>
+
+  <section class="cartao escondido" id="cartaoDados">
+    <h2>2. Dados lidos <span class="etiqueta" id="origem"></span></h2>
+    <div class="grelha" id="dados"></div>
+  </section>
+
+  <section class="cartao escondido" id="cartaoProposta">
+    <h2>3. Lançamento sugerido <span class="etiqueta" id="origemSugestao"></span></h2>
+    <div id="alertas"></div>
+    <div class="ajustes">
+      <label>Nome do fornecedor <input id="nomeEmitente"></label>
+      <label>Descritivo <input id="descritivo" placeholder="ex.: gasóleo, eletricidade"></label>
+      <label>Conta de gasto / ativo <select id="contaGasto"></select></label>
+      <label>% de IVA dedutível <input id="deducao" type="number" min="0" max="100" step="1"></label>
+      <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="autoliq"> Autoliquidação de IVA</label>
+    </div>
+    <table>
+      <thead><tr><th>Conta</th><th>Descrição</th><th>Campo DP</th><th class="num">Débito</th><th class="num">Crédito</th></tr></thead>
+      <tbody id="linhas"></tbody>
+      <tfoot><tr><td colspan="3">Totais</td><td class="num" id="totD"></td><td class="num" id="totC"></td></tr></tfoot>
+    </table>
+    <div class="acoes">
+      <button id="recalcular">Recalcular</button>
+      <button id="confirmar" class="principal">Confirmar lançamento</button>
+    </div>
+    <div id="resultadoConfirmacao"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let atual = null;
+
+const nifEnt = $("nifEntidade"), util = $("utilizador");
+nifEnt.value = localStorage.getItem("nifEntidade") || "";
+util.value = localStorage.getItem("utilizador") || "";
+nifEnt.onchange = () => localStorage.setItem("nifEntidade", nifEnt.value.trim());
+util.onchange = () => localStorage.setItem("utilizador", util.value.trim());
+
+fetch("/api/estado").then(r => r.json()).then(e => {
+  $("estadoIA").textContent = e.ia_disponivel ? `IA ligada (${e.modelo_ia})` : "IA desligada (só QR code)";
+  if (!e.ia_disponivel) $("completarIA").disabled = true;
+});
+fetch("/api/contas").then(r => r.json()).then(cs => {
+  $("contaGasto").innerHTML = cs.map(c => `<option value="${c.codigo}">${c.codigo} · ${esc(c.nome)}</option>`).join("");
+});
+
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function eur(v) { const n = Number(v); return n ? n.toLocaleString("pt-PT", {minimumFractionDigits:2, maximumFractionDigits:2}) : ""; }
+
+async function pedir(url, opcoes) {
+  $("erroLeitura").innerHTML = ""; $("espera").classList.remove("escondido");
+  try {
+    const r = await fetch(url, opcoes);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "Erro inesperado.");
+    return j;
+  } finally { $("espera").classList.add("escondido"); }
+}
+
+async function enviarFicheiro(f) {
+  const fd = new FormData();
+  fd.append("ficheiro", f);
+  fd.append("nif_entidade", nifEnt.value.trim());
+  fd.append("completar_com_ia", $("completarIA").checked);
+  try { mostrar(await pedir("/api/ler", {method:"POST", body:fd})); }
+  catch (e) { $("erroLeitura").innerHTML = `<div class="alerta erro">${esc(e.message)}</div>`; }
+}
+
+const zona = $("zona"), inp = $("ficheiro");
+zona.onclick = () => inp.click();
+zona.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") inp.click(); };
+inp.onchange = () => inp.files[0] && enviarFicheiro(inp.files[0]);
+zona.ondragover = (e) => { e.preventDefault(); zona.classList.add("ativa"); };
+zona.ondragleave = () => zona.classList.remove("ativa");
+zona.ondrop = (e) => { e.preventDefault(); zona.classList.remove("ativa"); e.dataTransfer.files[0] && enviarFicheiro(e.dataTransfer.files[0]); };
+
+$("lerTexto").onclick = async () => {
+  try {
+    mostrar(await pedir("/api/qr-texto", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({texto: $("textoQR").value, nif_entidade: nifEnt.value.trim()})}));
+  } catch (e) { $("erroLeitura").innerHTML = `<div class="alerta erro">${esc(e.message)}</div>`; }
+};
+
+const REGIOES = {"PT":"Continente","PT-AC":"Açores","PT-MA":"Madeira"};
+function mostrar(r) {
+  atual = r;
+  const d = r.dados;
+  $("origem").textContent = d.origem === "qr" ? "lido do QR code" : d.origem === "ia" ? "lido por IA" : "manual";
+  const campos = [
+    ["Fornecedor (NIF)", d.nif_emitente], ["Adquirente (NIF)", d.nif_adquirente],
+    ["Tipo", d.tipo_documento_nome], ["Número", d.numero], ["Data", d.data], ["ATCUD", d.atcud],
+  ];
+  for (const e of d.espacos) {
+    const reg = REGIOES[e.regiao] || e.regiao;
+    for (const [nome, b, i] of [["isenta", "base_isenta"], ["reduzida","base_reduzida","iva_reduzida"],
+                                ["intermédia","base_intermedia","iva_intermedia"], ["normal","base_normal","iva_normal"]]) {
+      if (Number(e[b])) campos.push([`Base ${nome} · ${reg}`, eur(e[b]) + (i ? ` · IVA ${eur(e[i])}` : "")]);
+    }
+  }
+  if (Number(d.nao_sujeito)) campos.push(["Não sujeito", eur(d.nao_sujeito)]);
+  if (Number(d.imposto_selo)) campos.push(["Imposto do selo", eur(d.imposto_selo)]);
+  if (Number(d.retencao)) campos.push(["Retenção na fonte", eur(d.retencao)]);
+  campos.push(["Total impostos", eur(d.total_impostos)], ["Total do documento", eur(d.total)]);
+  $("dados").innerHTML = campos.map(([k, v]) => `<div class="campo"><small>${esc(k)}</small><span>${esc(v || "—")}</span></div>`).join("");
+
+  const p = r.proposta;
+  $("origemSugestao").textContent = `${p.origem_sugestao} · confiança ${Math.round(p.confianca * 100)}%`;
+  $("alertas").innerHTML = r.alertas.length
+    ? r.alertas.map(a => `<div class="alerta ${a.nivel}">${esc(a.mensagem)}</div>`).join("")
+    : `<div class="alerta ok">Documento válido: QR, NIF e totais conferem.</div>`;
+  $("nomeEmitente").value = d.nome_emitente || p.fornecedor.nome || "";
+  $("descritivo").value = d.descritivo || "";
+  const sel = $("contaGasto");
+  if (![...sel.options].some(o => o.value === p.conta_gasto)) sel.add(new Option(p.conta_gasto, p.conta_gasto));
+  sel.value = p.conta_gasto;
+  $("deducao").value = p.deducao_iva;
+  $("autoliq").checked = r.autoliquidacao;
+  $("linhas").innerHTML = p.linhas.map(l => `<tr><td>${esc(l.conta)}<br><small style="color:var(--suave)">${esc(l.nome_conta)}</small></td>
+    <td>${esc(l.descricao)}</td><td>${esc(l.campo_dp)}</td><td class="num">${eur(l.debito)}</td><td class="num">${eur(l.credito)}</td></tr>`).join("");
+  $("totD").textContent = eur(p.total_debito); $("totC").textContent = eur(p.total_credito);
+  $("confirmar").disabled = r.duplicado || p.total_debito !== p.total_credito;
+  $("resultadoConfirmacao").innerHTML = "";
+  $("cartaoDados").classList.remove("escondido"); $("cartaoProposta").classList.remove("escondido");
+}
+
+function corpoAjustes(extra = {}) {
+  return JSON.stringify({
+    dados: atual.dados, nif_entidade: nifEnt.value.trim(),
+    conta_gasto: $("contaGasto").value, deducao_iva: Number($("deducao").value),
+    autoliquidacao: $("autoliq").checked, nome_emitente: $("nomeEmitente").value,
+    descritivo: $("descritivo").value, utilizador: util.value.trim() || "contabilista", ...extra,
+  });
+}
+$("recalcular").onclick = async () => {
+  try { mostrar(await pedir("/api/propor", {method:"POST", headers:{"Content-Type":"application/json"}, body: corpoAjustes()})); }
+  catch (e) { $("resultadoConfirmacao").innerHTML = `<div class="alerta erro">${esc(e.message)}</div>`; }
+};
+$("confirmar").onclick = async () => {
+  try {
+    await pedir("/api/confirmar", {method:"POST", headers:{"Content-Type":"application/json"}, body: corpoAjustes()});
+    $("resultadoConfirmacao").innerHTML = `<div class="alerta ok">Lançamento confirmado. Da próxima vez, este fornecedor já vem com a conta ${esc($("contaGasto").value)}.</div>`;
+    $("confirmar").disabled = true;
+  } catch (e) { $("resultadoConfirmacao").innerHTML = `<div class="alerta erro">${esc(e.message)}</div>`; }
+};
+</script>
+</body>
+</html>
