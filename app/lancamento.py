@@ -6,6 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from . import armazem
 from .modelo import NOMES_REGIAO, TAXAS_IVA, ZERO, DadosFatura
+from .nif import CONSUMIDOR_FINAL
 from .plano_snc import (
     CONTA_FORNECEDOR,
     CONTA_GASTO_OMISSAO,
@@ -76,6 +77,8 @@ def propor(
         escolha.update(conta_gasto=conta_gasto, origem="escolhido pelo contabilista", confianca=1.0)
     if deducao_iva is not None:
         escolha["deducao_iva"] = int(deducao_iva)
+    elif dados.nif_adquirente == CONSUMIDOR_FINAL:
+        escolha["deducao_iva"] = 0  # sem NIF do adquirente, o IVA não é dedutível
     conta = escolha["conta_gasto"]
     pct = Decimal(escolha["deducao_iva"]) / 100
 

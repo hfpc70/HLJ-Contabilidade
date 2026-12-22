@@ -15,10 +15,12 @@ from .modelo import DadosFatura, de_json
 from .qr_at import QRInvalido, ler_qr, separar_campos, validar
 
 ESTATICOS = Path(__file__).parent / "static"
+MOVEL = Path(__file__).resolve().parent.parent / "movel"
 TAMANHO_MAX = 15 * 1024 * 1024
 
 app = FastAPI(title="HLJ Contabilidade - protótipo de leitura de faturas")
 app.mount("/static", StaticFiles(directory=ESTATICOS), name="static")
+app.mount("/movel", StaticFiles(directory=MOVEL, html=True), name="movel")  # app de telemóvel
 
 
 def _resultado(dados: DadosFatura, nif_entidade: str, autoliquidacao: bool = False,
