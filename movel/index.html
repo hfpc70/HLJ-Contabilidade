@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ler faturas</title>
+<meta name="claude:search" content="App de telemóvel para ler faturas portuguesas. Fotografa-se a fatura ou escolhe-se um PDF, a página lê o QR code da AT, valida NIF e IVA, e sugere o lançamento contabilístico SNC para confirmar. Guarda os lançamentos e exporta para Excel (CSV). Leitor de QR de faturas, digitalizador de despesas.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#f2f4f7);--sub:light-dark(#4d5561,#aab3bf);
+--line:light-dark(#d9dde3,#2c333d);--soft:light-dark(#f1f3f6,#191e26);--blue:#0a5cff;--link:light-dark(#0a4fe0,#7eabff);
+--red:light-dark(#b81510,#ff8f89);--redbg:light-dark(#ffe9e8,#3a1614);--amb:light-dark(#6b4a00,#ffd36b);--ambbg:light-dark(#fff3d1,#33270a);
+--grn:light-dark(#00653a,#6fdca6);--grnbg:light-dark(#dff6ea,#0d2f20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,-apple-system,sans-serif;overflow-x:clip}
+header,main{padding-inline:max(16px,calc(50vw - 340px))}
+header{background:var(--blue);color:#fff;padding-block:24px 28px}
+h1{font-size:34px;line-height:1.05;font-weight:800;margin:0 0 8px}
+header p{margin:0 0 20px;max-width:46ch}
+h2{font-size:22px;line-height:1.15;font-weight:800;margin:0 0 12px}
+main{padding-block:24px 56px;display:grid;gap:32px}
+button,.botao{font:inherit;font-weight:600;line-height:1.2;min-height:48px;padding:12px 18px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:10px;text-align:center}
+.cheio{background:var(--blue);border-color:var(--blue);color:#fff}
+.botao.foto{width:100%;min-height:112px;font-size:22px;font-weight:800;background:#fff;color:#0a3fb8;border-color:#fff;border-radius:16px}
+.foto svg{width:40px;height:40px;flex:none}
+.fundo{background:transparent;color:#fff;border-color:#ffffff80}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible,input[type=file]:focus-visible+label{outline:3px solid #ffb400;outline-offset:2px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.fila{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.fila>*{flex:1 1 150px}
+label.campo{display:grid;gap:4px;font-size:14px;color:var(--sub)}
+input:not([type=file]):not([type=checkbox]),select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);width:100%;min-height:48px;padding:10px 12px;border:2px solid var(--line);border-radius:10px}
+.caixa{display:flex;gap:10px;align-items:center;min-height:44px}.caixa input{width:22px;height:22px;accent-color:var(--blue)}
+.nota{padding:10px 14px;border-radius:10px;margin:8px 0;font-size:15px;overflow-wrap:anywhere}
+.erro{background:var(--redbg);color:var(--red)}.aviso{background:var(--ambbg);color:var(--amb)}.ok{background:var(--grnbg);color:var(--grn)}
+.total{font-size:44px;line-height:1.05;font-weight:800;font-variant-numeric:tabular-nums}
+.sub{color:var(--sub);font-size:14px}
+dl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 12px;margin:16px 0}dt{color:var(--sub)}dd{margin:0;overflow-wrap:anywhere}
+.ajustes{display:grid;gap:12px;margin:16px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:600;color:var(--sub);text-align:left}th,td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{overflow-wrap:anywhere;padding-right:8px}
+.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-left:10px}tfoot td{font-weight:800}
+#lista details{border-bottom:1px solid var(--line)}
+#lista summary{display:flex;gap:12px;justify-content:space-between;padding:14px 0;cursor:pointer;list-style:none}
+#lista summary::-webkit-details-marker{display:none}
+#lista summary b{display:block;overflow-wrap:anywhere}#lista summary>:last-child{flex:none;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.vazio{background:var(--soft);border-radius:14px;padding:20px}.vazio p{margin:0 0 12px}
+.ajuda summary{color:var(--link);font-weight:600;min-height:44px;display:flex;align-items:center;cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <h1>Ler faturas</h1>
+  <p>Fotografe a fatura com o QR code bem visível. A app lê os valores e sugere o lançamento.</p>
+  <input type="file" id="ficheiro-camara" accept="image/*" capture="environment">
+  <label class="botao foto" for="ficheiro-camara">
+    <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true"><path d="M4 12h8l3-5h10l3 5h8v21H4z" stroke-linejoin="round"/><circle cx="20" cy="22" r="6.5"/></svg>
+    Fotografar fatura</label>
+  <div class="fila">
+    <div><input type="file" id="ficheiro-galeria" accept="image/*,application/pdf"><label class="botao fundo" for="ficheiro-galeria" style="width:100%">Escolher foto ou PDF</label></div>
+    <button class="fundo" id="exemplo">Usar fatura de exemplo</button>
+  </div>
+</header>
+<main>
+  <section id="estado" hidden aria-live="polite"></section>
+
+  <section id="revisao" hidden>
+    <h2 id="titulo"></h2>
+    <div class="total" id="total"></div>
+    <div class="sub" id="origem"></div>
+    <div id="alertas"></div>
+    <dl id="dados"></dl>
+    <h2>Lançamento sugerido</h2>
+    <div class="sub" id="sugestao"></div>
+    <div class="ajustes">
+      <label class="campo">Nome do fornecedor<input id="nome" autocomplete="off"></label>
+      <label class="campo">O que foi comprado<input id="descritivo" autocomplete="off" placeholder="ex.: gasóleo, eletricidade"></label>
+      <button id="completar" hidden>Preencher estes dois com IA</button>
+      <label class="campo">Conta de gasto ou ativo<select id="conta"></select></label>
+      <label class="campo">IVA dedutível (%)<input id="deducao" type="number" inputmode="numeric" min="0" max="100" step="1"></label>
+      <label class="caixa"><input type="checkbox" id="autoliq">Autoliquidação de IVA</label>
+    </div>
+    <table><thead><tr><th>Conta</th><th class="n">Débito</th><th class="n">Crédito</th></tr></thead><tbody id="linhas"></tbody>
+      <tfoot><tr><td>Totais</td><td class="n" id="td"></td><td class="n" id="tc"></td></tr></tfoot></table>
+    <div class="fila"><button id="cancelar">Descartar</button><button class="cheio" id="confirmar">Confirmar lançamento</button></div>
+    <div id="erro-gravar" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>Lançamentos confirmados</h2>
+    <div id="aviso-dados" class="sub">A abrir os dados guardados…</div>
+    <div id="lista"></div>
+    <div class="fila" id="exportar" hidden><button id="csv">Exportar para Excel (CSV)</button></div>
+  </section>
+
+  <section class="ajuda">
+    <label class="campo">NIF da empresa cliente (opcional)<input id="entidade" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="ex.: 509999999"></label>
+    <p class="sub">Se o preencher, a app avisa quando a fatura estiver passada a outro NIF. Vazio, usa o NIF que vem em cada fatura.</p>
+    <details><summary>Colar o texto do QR code</summary>
+      <label class="campo">Texto do QR<textarea id="texto-qr" rows="3" placeholder="A:123456789*B:…"></textarea></label>
+      <div class="fila"><button id="ler-texto">Ler texto</button></div></details>
+    <p class="sub">Protótipo. As regras fiscais e as contas ainda têm de ser validadas por um contabilista certificado.</p>
+  </section>
+</main>
+
+<script src="contabilidade.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const eur = (v) => { const [i, d] = String(v).split("."); return i.replace(/\B(?=(\d{3})+$)/g, "\u00a0") + "," + (d || "00"); };
+const eurOuNada = (v) => (HLJ.cent(v) ? eur(v) : "");
+const dataPT = (d) => (/^\d{4}-\d\d-\d\d$/.test(d) ? d.split("-").reverse().join("/") : d);
+const nota = (nivel, m) => `<div class="nota ${nivel === "erro" || nivel === "ok" ? nivel : "aviso"}">${esc(m)}</div>`;
+const EXEMPLO = "A:512345678*B:509999999*C:PT*D:FT*E:N*F:20261215*G:FT EXEMPLO/123*H:JJ4K7PQR-123*I1:PT*I3:100.00*I4:6.00*I7:200.00*I8:46.00*N:52.00*O:352.00*Q:ab1C*R:1234";
+
+// ---------- guardar dados: base de dados da página no claude.ai, servidor do gabinete ou só este aparelho ----------
+const LOCAL = "hlj-ler-faturas";
+const guardado = { faturas: {}, fornecedores: {} };
+let db = null, servidor = false, prontoDados = false;
+const idDe = (t) => [...t].map((c) => (/[A-Za-z0-9]/.test(c) ? c : `_${c.codePointAt(0).toString(16)}_`)).join("");
+
+async function pedir(caminho, corpo) { // ao servidor que está a mostrar esta página
+  const r = await fetch(`../api/${caminho}`, corpo && { method: "POST", ...(corpo instanceof FormData ? { body: corpo }
+    : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(typeof j.detail === "string" ? j.detail : "O servidor não respondeu como esperado. Tente de novo."), { estado: r.status });
+  return j;
+}
+async function lerServidor() {
+  const j = await pedir("lancamentos");
+  guardado.faturas = Object.fromEntries(j.faturas.map((f) => [idDe(`${f.entidade}|${f.chave}`), f]));
+  guardado.fornecedores = Object.fromEntries(j.fornecedores.map((f) => [idDe(`${f.entidade}|${f.nif}`), f]));
+  return j;
+}
+async function gravar(colecao, id, valor) {
+  if (db) await db.doc(`${colecao}/${id}`).set(valor);
+  else {
+    const copia = { ...guardado, [colecao]: { ...guardado[colecao], [id]: valor } };
+    localStorage.setItem(LOCAL, JSON.stringify(copia));
+  }
+  guardado[colecao][id] = valor;
+}
+async function apagar(id) {
+  if (servidor) {
+    const { entidade, chave } = guardado.faturas[id];
+    await pedir("anular", { entidade, chave });
+    delete guardado.faturas[id];
+    return;
+  }
+  if (db) await db.doc(`faturas/${id}`).delete();
+  delete guardado.faturas[id];
+  if (!db) localStorage.setItem(LOCAL, JSON.stringify(guardado));
+}
+function usarLocal(aviso) {
+  try { Object.assign(guardado, JSON.parse(localStorage.getItem(LOCAL) || "{}")); } catch { /* sem dados legíveis */ }
+  dadosProntos(aviso);
+}
+function dadosProntos(aviso) {
+  prontoDados = true;
+  $("aviso-dados").textContent = aviso;
+  desenharLista(); if (atual) recalcular();
+}
+async function abrirServidor() {
+  const soAqui = "Guardados só neste aparelho.";
+  if (!location.protocol.startsWith("http")) return usarLocal(soAqui);
+  try {
+    const j = await lerServidor();
+    servidor = true;
+    dadosProntos(`Guardados ${j.base_de_dados ? "na base de dados do gabinete" : "no servidor"}${j.utilizador ? `, como ${j.utilizador}` : ""}.`);
+    if ((await pedir("estado")).ia_disponivel) ligarIA({ servidor: true });
+  } catch (e) {
+    if (servidor) return; // os dados abriram; só falhou saber se há IA
+    if (e.estado === 404) return usarLocal(soAqui); // página servida sem o servidor do gabinete
+    $("aviso-dados").textContent = "Não foi possível abrir a base de dados. Verifique a ligação e volte a abrir a página.";
+  }
+}
+async function abrirDados() {
+  if (!window.claude?.use) return abrirServidor();
+  const demora = setTimeout(() => { $("aviso-dados").textContent = "Os dados guardados estão a demorar a abrir. Pode ler faturas, mas só confirma depois de abrirem."; }, 10000);
+  const falhou = () => { clearTimeout(demora); $("aviso-dados").textContent = "Não foi possível abrir os dados guardados. Feche e volte a abrir a página."; };
+  try {
+    const base = await claude.use("db");
+    if (!base) { clearTimeout(demora); return usarLocal("Guardados só neste aparelho."); }
+    db = base;
+    const abertas = new Set();
+    for (const nome of ["faturas", "fornecedores"])
+      db.collection(nome).onSnapshot((s) => {
+        guardado[nome] = Object.fromEntries(s.docs.map((d) => [d.id, d.data()]));
+        if (!s.metadata?.fromCache) abertas.add(nome);
+        if (abertas.size === 2) { clearTimeout(demora); dadosProntos("Guardados na sua conta. Vê-os também no computador."); }
+        else desenharLista();
+      }, falhou);
+  } catch { falhou(); }
+}
+
+// ---------- encontrar o QR ----------
+const script = (src) => new Promise((ok, mal) => {
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => mal(new Error("Não foi possível carregar o leitor.")); document.head.append(s);
+});
+let leitorQR;
+const prepararLeitor = () => (leitorQR ??= (async () => {
+  try {
+    await Promise.all([script("vendor/zxing.js"), script("vendor/zxing-wasm.js")]);
+    const wasmBinary = Uint8Array.from(atob(window.ZXING_WASM_B64), (c) => c.charCodeAt(0)).buffer;
+    await ZXingWASM.prepareZXingModule({ overrides: { wasmBinary }, fireImmediately: true });
+    return async (img) => (await ZXingWASM.readBarcodes(img, { formats: ["QRCode"], tryHarder: true, maxNumberOfSymbols: 10 })).map((r) => r.text);
+  } catch (e) { // navegador sem WebAssembly: leitor mais simples
+    console.warn("zxing indisponível, a usar jsQR:", e);
+    await script("vendor/jsqr.js");
+    return async (img) => { const r = jsQR(img.data, img.width, img.height); return r ? [r.data] : []; };
+  }
+})().catch((e) => { leitorQR = null; throw e; }));
+
+function recorte(fonte, sx, sy, sl, sa, lado) { // devolve um canvas com o lado maior <= lado
+  const f = Math.min(1, lado / Math.max(sl, sa)), c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(sl * f)); c.height = Math.max(1, Math.round(sa * f));
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(fonte, sx, sy, sl, sa, 0, 0, c.width, c.height);
+  return c;
+}
+async function procurarQR(fonte, larg, alt) {
+  const ler = await prepararLeitor();
+  const tentar = async (...r) => {
+    const c = recorte(fonte, ...r), textos = await ler(c.getContext("2d").getImageData(0, 0, c.width, c.height));
+    c.width = c.height = 0; // liberta memória no iPhone
+    return textos.find(HLJ.pareceQR);
+  };
+  for (const lado of [1600, 2800]) {
+    const t = await tentar(0, 0, larg, alt, lado);
+    if (t) return t;
+  }
+  // QR pequeno numa fatura grande: procurar por partes, com sobreposição
+  const l = larg * 0.6, a = alt * 0.4;
+  for (const y of [0.6, 0, 0.3]) for (const x of [0, 0.4]) {
+    const t = await tentar(larg * x, alt * y, l, a, 2400);
+    if (t) return t;
+  }
+  return null;
+}
+async function abrirImagem(f) {
+  const url = URL.createObjectURL(f), img = new Image();
+  img.src = url;
+  try { await img.decode(); } catch { URL.revokeObjectURL(url); throw new Error("Não foi possível abrir este ficheiro. Use uma foto ou um PDF."); }
+  return { img, fechar: () => URL.revokeObjectURL(url) };
+}
+async function abrirPDF(f) {
+  if (!window.pdfjsLib) { await script("vendor/pdf.min.js"); pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js"; }
+  try { return await pdfjsLib.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise; }
+  catch { throw new Error("Não foi possível abrir este PDF. Pode estar danificado ou protegido com palavra-passe."); }
+}
+const paraJPEG = (fonte, l, a) => new Promise((ok) => recorte(fonte, 0, 0, l, a, 1800).toBlob(ok, "image/jpeg", 0.85));
+
+let documento = 0, imagemIA = null; // imagem guardada só em memória, para a leitura por IA
+async function lerFicheiro(f) {
+  const meu = ++documento;
+  imagemIA = null; mostrar(null);
+  estado(`<p class="nota aviso">A procurar o QR code…</p>`);
+  try {
+    let qr = null, primeira = null;
+    if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
+      const pdf = await abrirPDF(f);
+      for (let i = 1; i <= Math.min(pdf.numPages, 5) && !qr; i++) {
+        const pag = await pdf.getPage(i), vp = pag.getViewport({ scale: 3 }), c = document.createElement("canvas");
+        c.width = vp.width; c.height = vp.height;
+        await pag.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+        if (i === 1) primeira = await paraJPEG(c, c.width, c.height);
+        qr = await procurarQR(c, c.width, c.height);
+      }
+      pdf.destroy();
+    } else {
+      const { img, fechar } = await abrirImagem(f);
+      try {
+        qr = await procurarQR(img, img.naturalWidth, img.naturalHeight);
+        primeira = await paraJPEG(img, img.naturalWidth, img.naturalHeight);
+      } finally { fechar(); }
+    }
+    if (meu !== documento) return;
+    imagemIA = primeira;
+    if (qr) { estado(""); novaFatura(HLJ.lerQR(qr)); } else semQR();
+  } catch (e) { if (meu === documento) estado(nota("erro", e.message)); }
+}
+
+// ---------- IA ----------
+let sample = null;
+function ligarIA(s) { sample = s; if (atual) desenhar(); if ($("com-ia")) $("com-ia").hidden = false; }
+async function abrirIA() {
+  try {
+    const s = await window.claude?.use?.("sample");
+    if (s && (await s.limits()).images) ligarIA(s);
+  } catch { /* sem IA nesta vista: fica só o QR */ }
+}
+async function perguntarIA() {
+  if (servidor) {
+    const f = new FormData();
+    f.append("ficheiro", imagemIA, "fatura.jpg"); f.append("completar_com_ia", "true");
+    return pedir("ler", f); // devolve também dados e autoliquidacao
+  }
+  const j = await sample.json(HLJ.PEDIDO_IA, { images: [imagemIA], cache: false });
+  if (!j?.e_fatura) throw new Error("A IA não reconheceu uma fatura nesta imagem.");
+  return { dados: HLJ.dadosDaIA(j), autoliquidacao: !!j.autoliquidacao };
+}
+const erroIA = (e) => (e.code === "rate_limited" ? "Limite de utilização da IA atingido. Tente mais tarde."
+  : e.code === "not_granted" ? "A leitura por IA não foi autorizada." : e.code ? "A IA não conseguiu ler a fatura. Tente uma foto mais nítida." : e.message);
+
+function semQR() {
+  estado(nota("aviso", "Não encontrei o QR code. Aproxime o telemóvel, com boa luz e sem reflexos, e fotografe só a zona do QR.")
+    + `<div class="fila"><label class="botao" for="ficheiro-camara">Fotografar outra vez</label><button class="cheio" id="com-ia" ${sample ? "" : "hidden"}>Ler com IA</button></div>`);
+  $("com-ia").onclick = async () => {
+    const meu = documento;
+    estado(nota("aviso", "A IA está a ler a fatura. Pode demorar até um minuto."));
+    try {
+      const r = await perguntarIA();
+      if (meu !== documento) return;
+      estado(""); novaFatura(r.dados, r.autoliquidacao);
+    } catch (e) { if (meu === documento) { semQR(); $("estado").insertAdjacentHTML("afterbegin", nota("erro", erroIA(e))); } }
+  };
+}
+
+// ---------- revisão ----------
+let atual = null; // {dados, conta, deducao, autoliquidacao}; conta e dedução a null = sugestão da app
+function estado(html) { $("estado").innerHTML = html; $("estado").hidden = !html; }
+const entidadeDe = (d) => $("entidade").value.trim() || d.nif_adquirente || "-";
+const idFatura = (d) => idDe(`${entidadeDe(d)}|${HLJ.chaveDuplicado(d)}`);
+const idFornecedor = (d) => idDe(`${entidadeDe(d)}|${d.nif_emitente}`);
+const calcular = () => HLJ.resultado(atual.dados, {
+  entidade: $("entidade").value.trim(), perfil: guardado.fornecedores[idFornecedor(atual.dados)],
+  duplicado: guardado.faturas[idFatura(atual.dados)], conta: atual.conta, deducao: atual.deducao, autoliquidacao: atual.autoliquidacao,
+});
+function novaFatura(dados, autoliquidacao = false) { mostrar({ dados, conta: null, deducao: null, autoliquidacao }); $("revisao").scrollIntoView(); }
+function mostrar(a) { atual = a; $("erro-gravar").innerHTML = ""; $("revisao").hidden = !a; if (a) desenhar(); }
+function recalcular() { desenhar(); }
+
+const tabela = (linhas) => linhas.map((l) => `<tr><td><b>${esc(l.conta)}</b> ${esc(l.nome_conta)}<div class="sub">${esc(l.descricao)}${l.campo_dp ? ` · campo ${esc(l.campo_dp)}` : ""}</div></td><td class="n">${eurOuNada(l.debito)}</td><td class="n">${eurOuNada(l.credito)}</td></tr>`).join("");
+const por = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+
+function desenhar() {
+  const r = calcular(), d = r.dados, p = r.proposta;
+  $("titulo").textContent = `${d.tipo_documento_nome} ${d.numero}`;
+  $("total").textContent = eur(d.total) + " €";
+  $("origem").textContent = d.origem === "ia" ? "Lido por IA: compare com o documento antes de confirmar" : "Lido do QR code";
+  $("alertas").innerHTML = r.alertas.length ? r.alertas.map((a) => nota(a.nivel, a.mensagem)).join("") : nota("ok", "NIF, IVA e totais conferem.");
+  const campos = [["Fornecedor", `NIF ${d.nif_emitente || "?"}`], ["Cliente", `NIF ${d.nif_adquirente || "?"}`], ["Data", dataPT(d.data)], ["ATCUD", d.atcud || "—"]];
+  for (const e of d.espacos) {
+    const reg = HLJ.REGIOES[e.regiao] || e.regiao;
+    if (HLJ.cent(e.base_isenta)) campos.push([`Isento, ${reg}`, eur(e.base_isenta) + " €"]);
+    for (const [k, n] of [["reduzida", "reduzida"], ["intermedia", "intermédia"], ["normal", "normal"]])
+      if (HLJ.cent(e["base_" + k])) campos.push([`Taxa ${n}, ${reg}`, `${eur(e["base_" + k])} € + IVA ${eur(e["iva_" + k])} €`]);
+  }
+  for (const [k, n] of [["nao_sujeito", "Não sujeito"], ["imposto_selo", "Imposto do selo"], ["retencao", "Retenção na fonte"]])
+    if (HLJ.cent(d[k])) campos.push([n, eur(d[k]) + " €"]);
+  $("dados").innerHTML = campos.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  $("sugestao").textContent = `Conta: ${p.origem_sugestao}`;
+  por("nome", d.nome_emitente || p.fornecedor.nome); por("descritivo", d.descritivo);
+  if (![...$("conta").options].some((o) => o.value === p.conta_gasto)) $("conta").add(new Option(p.conta_gasto, p.conta_gasto));
+  $("conta").value = p.conta_gasto; por("deducao", p.deducao_iva); $("autoliq").checked = r.autoliquidacao;
+  $("completar").hidden = !(sample && imagemIA && d.origem === "qr" && !d.descritivo);
+  $("linhas").innerHTML = tabela(p.linhas);
+  $("td").textContent = eur(p.total_debito); $("tc").textContent = eur(p.total_credito);
+  $("confirmar").disabled = !prontoDados || r.duplicado || p.total_debito !== p.total_credito;
+}
+
+$("conta").innerHTML = Object.entries(HLJ.CONTAS).filter(([c]) => "346".includes(c[0])).map(([c, n]) => `<option value="${c}">${c} · ${esc(n)}</option>`).join("");
+$("nome").oninput = (e) => { atual.dados.nome_emitente = e.target.value; recalcular(); };
+$("descritivo").oninput = (e) => { atual.dados.descritivo = e.target.value; recalcular(); };
+$("conta").onchange = (e) => { atual.conta = e.target.value; recalcular(); };
+$("deducao").oninput = (e) => { const n = Number(e.target.value); if (e.target.value !== "" && n >= 0 && n <= 100) { atual.deducao = Math.trunc(n); recalcular(); } };
+$("deducao").onblur = () => atual && setTimeout(() => atual && recalcular());
+$("autoliq").onchange = (e) => { atual.autoliquidacao = e.target.checked; recalcular(); };
+$("cancelar").onclick = () => { documento++; imagemIA = null; mostrar(null); scrollTo(0, 0); };
+$("completar").onclick = async () => {
+  const b = $("completar"), a = atual;
+  b.disabled = true; b.textContent = "A IA está a ler…";
+  try {
+    const r = await perguntarIA(); // os valores fiscais ficam sempre os do QR
+    if (atual === a) { a.dados.nome_emitente ||= r.dados.nome_emitente; a.dados.descritivo ||= r.dados.descritivo; recalcular(); }
+  } catch (e) { $("erro-gravar").innerHTML = nota("erro", erroIA(e)); }
+  b.disabled = false; b.textContent = "Preencher estes dois com IA";
+};
+$("confirmar").onclick = async () => {
+  const b = $("confirmar"), { dados: d, proposta: p } = calcular(), idF = idFatura(d), idP = idFornecedor(d);
+  b.disabled = true; b.textContent = "A guardar…"; $("erro-gravar").innerHTML = "";
+  try {
+    let aprendeu = true;
+    if (servidor) {
+      await pedir("confirmar", { dados: d, nif_entidade: entidadeDe(d), conta_gasto: p.conta_gasto, deducao_iva: p.deducao_iva,
+        autoliquidacao: atual.autoliquidacao, nome_emitente: d.nome_emitente || p.fornecedor.nome, descritivo: d.descritivo });
+      await lerServidor().catch(() => {}); // já ficou gravado; a lista atualiza-se ao reabrir
+    } else {
+      if (db && (await db.doc(`faturas/${idF}`).get()).exists) throw new Error("Este documento já foi lançado.");
+      const agora = new Date().toISOString();
+      await gravar("faturas", idF, { entidade: entidadeDe(d), confirmado_em: agora, dados: d, proposta: p });
+      const antes = guardado.fornecedores[idP] || {};
+      try {
+        await gravar("fornecedores", idP, { nome: d.nome_emitente || antes.nome || "", conta_gasto: p.conta_gasto, deducao_iva: p.deducao_iva, vezes: (antes.vezes || 0) + 1, atualizado_em: agora });
+      } catch { aprendeu = false; }
+    }
+    documento++; imagemIA = null; mostrar(null); desenharLista(); scrollTo(0, 0);
+    estado(nota("ok", `Lançamento guardado. ${aprendeu ? `A próxima fatura deste fornecedor já vem com a conta ${p.conta_gasto}.` : "Não foi possível memorizar a conta deste fornecedor."}`));
+  } catch (e) { $("erro-gravar").innerHTML = nota("erro", e.code ? "Não foi possível guardar. Verifique a ligação e tente de novo." : e.message); }
+  b.textContent = "Confirmar lançamento"; if (atual) recalcular();
+};
+
+// ---------- lista ----------
+const ordenadas = () => Object.entries(guardado.faturas).sort((a, b) => (a[1].confirmado_em < b[1].confirmado_em ? 1 : -1));
+function desenharLista() {
+  const l = ordenadas(), abertos = new Set([...document.querySelectorAll("#lista details[open]")].map((e) => e.dataset.id));
+  $("exportar").hidden = !l.length;
+  $("lista").innerHTML = l.map(([id, f]) => `<details data-id="${esc(id)}" ${abertos.has(id) ? "open" : ""}><summary><span><b>${esc(f.proposta.fornecedor.nome || "NIF " + f.dados.nif_emitente)}</b><span class="sub">${esc(dataPT(f.dados.data))} · ${esc(f.dados.numero)} · conta ${esc(f.proposta.conta_gasto)}</span></span><span>${esc(eur(f.dados.total))} €</span></summary>
+    <div class="sub">Empresa cliente: ${esc(f.entidade)}</div><table><tbody>${tabela(f.proposta.linhas)}</tbody></table><div class="fila"><button data-apagar="${esc(id)}">Apagar lançamento</button></div><br></details>`).join("")
+    || (prontoDados ? `<div class="vazio">Ainda não há lançamentos. Fotografe uma fatura ou use a de exemplo para ver como funciona.</div>` : "");
+}
+$("lista").onclick = async (e) => {
+  const b = e.target.closest("[data-apagar]");
+  if (!b) return;
+  if (!b.dataset.certo) { b.dataset.certo = 1; b.textContent = "Tocar outra vez para apagar"; return; }
+  b.disabled = true;
+  try { await apagar(b.dataset.apagar); desenharLista(); if (atual) recalcular(); }
+  catch { b.disabled = false; b.textContent = "Não foi possível apagar. Tentar de novo"; }
+};
+$("csv").onclick = async () => {
+  // valores de texto começados por = + - @ seriam lidos como fórmulas no Excel
+  const t = (v) => { v = String(v ?? ""); return `"${(/^[=+\-@\t\r]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`; };
+  const n = (v) => v.replace(".", ",");
+  const linhas = [["Empresa cliente", "Data", "Documento", "NIF fornecedor", "Fornecedor", "Conta", "Nome da conta", "Descrição", "Campo DP", "Débito", "Crédito"].join(";")];
+  for (const [, f] of ordenadas().reverse()) for (const x of f.proposta.linhas)
+    linhas.push([t(f.entidade), t(f.dados.data), t(f.dados.numero), t(f.dados.nif_emitente), t(f.proposta.fornecedor.nome), t(x.conta), t(x.nome_conta), t(x.descricao), t(x.campo_dp), n(x.debito), n(x.credito)].join(";"));
+  const data = "\ufeff" + linhas.join("\r\n"), filename = "lancamentos.csv";
+  try {
+    const d = await window.claude?.use?.("downloads");
+    if (d) return void await d.save({ filename, data });
+    if (window.claude?.use) throw 0;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "text/csv" })); a.download = filename; a.click();
+  } catch { $("aviso-dados").textContent = "O ficheiro não foi guardado. Experimente exportar no computador."; }
+};
+
+// ---------- entradas ----------
+for (const id of ["ficheiro-camara", "ficheiro-galeria"])
+  $(id).onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) lerFicheiro(f); };
+function lerTexto(t) {
+  documento++; imagemIA = null; mostrar(null);
+  try { const d = HLJ.lerQR(t); estado(""); novaFatura(d); } catch (e) { estado(nota("erro", e.message)); scrollTo(0, 0); }
+}
+$("exemplo").onclick = () => lerTexto(EXEMPLO);
+$("ler-texto").onclick = () => lerTexto($("texto-qr").value);
+try { $("entidade").value = localStorage.getItem("hlj-entidade") || ""; } catch { /* sem armazenamento */ }
+$("entidade").oninput = (e) => { try { localStorage.setItem("hlj-entidade", e.target.value.trim()); } catch { /* idem */ } if (atual) recalcular(); };
+
+const arrancar = (s) => { if (s?.atual) mostrar(s.atual); desenharLista(); abrirDados(); abrirIA(); };
+window.claude?.hot?.snapshot?.(() => ({ atual }));
+if (window.claude?.hot?.ready) claude.hot.ready(arrancar); else arrancar(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>

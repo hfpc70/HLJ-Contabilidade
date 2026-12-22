@@ -28,7 +28,8 @@ Ordem da sugestão de conta (como na especificação): regra do contabilista, hi
 
 ### Limitações do protótipo
 
-- Sem utilizadores nem login; os dados ficam em ficheiros JSON na pasta `dados/` (a versão real usa PostgreSQL).
+- Os utilizadores são uma lista fixa numa variável; ainda não há perfis nem acesso limitado a certas empresas. Uma instalação serve um gabinete.
+- Não guarda a fotografia nem o PDF da fatura, só os dados lidos.
 - Não exporta SAF-T nem cria diários; mostra e grava a proposta.
 - Só uma conta de gasto por fatura (sem divisão por linhas).
 
@@ -57,12 +58,42 @@ Regras fixas do contabilista por fornecedor podem ser postas em `dados/regras.js
 { "509999999": { "512345678": { "conta": "6262", "deducao": 100, "nota": "Telecomunicações" } } }
 ```
 
+## Base de dados
+
+| Variável | Para que serve |
+|---|---|
+| `DATABASE_URL` | Endereço da base PostgreSQL. Sem ela, os dados ficam em ficheiros JSON na pasta `dados/`, só para experimentar. |
+| `HLJ_UTILIZADORES` | Quem pode entrar: `ana:palavra-passe-longa;rui:outra-palavra-passe` (12 caracteres ou mais). Obrigatória com `DATABASE_URL`. |
+
+As tabelas (`app/esquema.sql`) são criadas no primeiro arranque: empresas, fornecedores, regras, faturas e linhas de lançamento.
+A base recusa o mesmo documento duas vezes na mesma empresa. "Apagar" um lançamento marca-o como anulado, com quem e quando.
+Com PostgreSQL, as regras fixas do contabilista ficam na tabela `regras` em vez de `dados/regras.json`.
+
+### Pôr na internet (Render, Frankfurt)
+
+O ficheiro `render.yaml` descreve o servidor e a base de dados, ambos na União Europeia. No Render: **New > Blueprint**,
+escolher este repositório e preencher `HLJ_UTILIZADORES`. É um serviço pago; confirmar os preços em render.com/pricing.
+A app de telemóvel fica em `https://<endereço>/movel/`. Para ler faturas sem QR, juntar `ANTHROPIC_API_KEY` nas variáveis do serviço.
+
+## App de telemóvel (`movel/`)
+
+Página para o iPhone (ou qualquer telemóvel): fotografa a fatura ou abre um PDF, lê o QR code no próprio aparelho,
+sugere o lançamento e guarda o que for confirmado. Não precisa do servidor Python.
+
+- Publicada como página privada no claude.ai, guarda os lançamentos na conta do dono e usa a IA do Claude para faturas sem QR.
+- Aberta a partir do servidor, em `/movel/`, grava na mesma base de dados que o ecrã do contabilista em `/`.
+- A página do claude.ai não consegue falar com o servidor; os lançamentos feitos lá ficam lá.
+- As regras estão em `movel/contabilidade.js`, uma tradução das do Python. Ao mudar uma regra, mudar nos dois lados:
+  `tests/test_movel.py` compara os resultados (precisa do Node.js).
+
 ## Testes
 
 ```bash
 pip install -r requirements-dev.txt
-pytest
+python -m pytest
 ```
+
+Para testar também com PostgreSQL, indicar uma base só para testes (é apagada): `HLJ_TESTE_BD=postgresql://... python -m pytest`.
 
 ## Estrutura
 
@@ -73,6 +104,8 @@ pytest
 | `app/ocr_ia.py` | Leitura por IA para faturas sem QR |
 | `app/lancamento.py` | Proposta de lançamento SNC com IVA |
 | `app/plano_snc.py` | Contas SNC, campos da DP e regras por palavra-chave |
-| `app/armazem.py` | Guarda lançamentos confirmados e aprende por fornecedor |
+| `app/armazem.py` | Guarda lançamentos e aprende por fornecedor: PostgreSQL (`armazem_pg.py`) ou JSON (`armazem_json.py`) |
+| `app/esquema.sql` | Tabelas da base de dados |
+| `app/acesso.py` | Utilizadores e palavra-passe |
 | `app/main.py` | Servidor web (FastAPI) |
 | `app/static/index.html` | Ecrã do contabilista |

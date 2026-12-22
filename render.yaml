@@ -1,0 +1,27 @@
+# Servidor e base de dados no Render, em Frankfurt (UE). A região não se pode mudar depois de criada.
+services:
+  - type: web
+    name: hlj-contabilidade
+    runtime: python
+    region: frankfurt
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /saude
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: hlj-base-de-dados
+          property: connectionString
+      - key: HLJ_UTILIZADORES # nome:palavra-passe;nome:palavra-passe
+        sync: false
+
+databases:
+  - name: hlj-base-de-dados
+    region: frankfurt
+    plan: 0.1c-256mb
+    postgresMajorVersion: "17"
+    diskSizeGB: 1
+    ipAllowList: [] # só o servidor acima lhe chega

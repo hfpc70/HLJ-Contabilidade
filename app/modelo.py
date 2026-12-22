@@ -7,6 +7,10 @@ from decimal import Decimal
 
 ZERO = Decimal("0.00")
 
+
+class JaLancado(Exception):
+    """O documento já tem um lançamento confirmado nesta empresa."""
+
 # Taxas de IVA por região fiscal (consultadas em 18-12-2026; confirmar a cada Orçamento do Estado).
 TAXAS_IVA = {
     "PT": {"reduzida": Decimal("6"), "intermedia": Decimal("13"), "normal": Decimal("23")},
