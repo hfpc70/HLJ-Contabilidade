@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 FORNECEDOR = "512345678"
@@ -9,10 +11,23 @@ QR_SIMPLES = (
 )
 
 
-@pytest.fixture(autouse=True)
-def pasta_dados(tmp_path, monkeypatch):
-    from app import armazem
+# Para testar também com PostgreSQL: HLJ_TESTE_BD=postgresql://... (uma base só para testes, que é apagada).
+BD_TESTE = os.environ.get("HLJ_TESTE_BD", "")
 
-    monkeypatch.setattr(armazem, "PASTA", tmp_path)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    return tmp_path
+
+@pytest.fixture(autouse=True, params=["json", "postgres"] if BD_TESTE else ["json"])
+def dados_vazios(request, tmp_path, monkeypatch):
+    from app import armazem, armazem_json, armazem_pg
+
+    for v in ("ANTHROPIC_API_KEY", "HLJ_UTILIZADORES", "DATABASE_URL"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setattr(armazem_json, "PASTA", tmp_path)
+    if request.param == "postgres":
+        monkeypatch.setenv("DATABASE_URL", BD_TESTE)
+        armazem.preparar()
+        with armazem_pg.ligacao() as c:
+            c.execute("TRUNCATE empresas CASCADE")
+        yield request.param
+        armazem.fechar()
+    else:
+        yield request.param

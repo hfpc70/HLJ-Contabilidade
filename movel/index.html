@@ -117,12 +117,25 @@ const dataPT = (d) => (/^\d{4}-\d\d-\d\d$/.test(d) ? d.split("-").reverse().join
 const nota = (nivel, m) => `<div class="nota ${nivel === "erro" || nivel === "ok" ? nivel : "aviso"}">${esc(m)}</div>`;
 const EXEMPLO = "A:512345678*B:509999999*C:PT*D:FT*E:N*F:20261215*G:FT EXEMPLO/123*H:JJ4K7PQR-123*I1:PT*I3:100.00*I4:6.00*I7:200.00*I8:46.00*N:52.00*O:352.00*Q:ab1C*R:1234";
 
-// ---------- guardar dados: base de dados da página ou, sem ela, só este aparelho ----------
+// ---------- guardar dados: base de dados da página no claude.ai, servidor do gabinete ou só este aparelho ----------
 const LOCAL = "hlj-ler-faturas";
 const guardado = { faturas: {}, fornecedores: {} };
-let db = null, prontoDados = false;
+let db = null, servidor = false, prontoDados = false;
 const idDe = (t) => [...t].map((c) => (/[A-Za-z0-9]/.test(c) ? c : `_${c.codePointAt(0).toString(16)}_`)).join("");
 
+async function pedir(caminho, corpo) { // ao servidor que está a mostrar esta página
+  const r = await fetch(`../api/${caminho}`, corpo && { method: "POST", ...(corpo instanceof FormData ? { body: corpo }
+    : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(typeof j.detail === "string" ? j.detail : "O servidor não respondeu como esperado. Tente de novo."), { estado: r.status });
+  return j;
+}
+async function lerServidor() {
+  const j = await pedir("lancamentos");
+  guardado.faturas = Object.fromEntries(j.faturas.map((f) => [idDe(`${f.entidade}|${f.chave}`), f]));
+  guardado.fornecedores = Object.fromEntries(j.fornecedores.map((f) => [idDe(`${f.entidade}|${f.nif}`), f]));
+  return j;
+}
 async function gravar(colecao, id, valor) {
   if (db) await db.doc(`${colecao}/${id}`).set(valor);
   else {
@@ -132,6 +145,12 @@ async function gravar(colecao, id, valor) {
   guardado[colecao][id] = valor;
 }
 async function apagar(id) {
+  if (servidor) {
+    const { entidade, chave } = guardado.faturas[id];
+    await pedir("anular", { entidade, chave });
+    delete guardado.faturas[id];
+    return;
+  }
   if (db) await db.doc(`faturas/${id}`).delete();
   delete guardado.faturas[id];
   if (!db) localStorage.setItem(LOCAL, JSON.stringify(guardado));
@@ -145,8 +164,22 @@ function dadosProntos(aviso) {
   $("aviso-dados").textContent = aviso;
   desenharLista(); if (atual) recalcular();
 }
+async function abrirServidor() {
+  const soAqui = "Guardados só neste aparelho.";
+  if (!location.protocol.startsWith("http")) return usarLocal(soAqui);
+  try {
+    const j = await lerServidor();
+    servidor = true;
+    dadosProntos(`Guardados ${j.base_de_dados ? "na base de dados do gabinete" : "no servidor"}${j.utilizador ? `, como ${j.utilizador}` : ""}.`);
+    if ((await pedir("estado")).ia_disponivel) ligarIA({ servidor: true });
+  } catch (e) {
+    if (servidor) return; // os dados abriram; só falhou saber se há IA
+    if (e.estado === 404) return usarLocal(soAqui); // página servida sem o servidor do gabinete
+    $("aviso-dados").textContent = "Não foi possível abrir a base de dados. Verifique a ligação e volte a abrir a página.";
+  }
+}
 async function abrirDados() {
-  if (!window.claude?.use) return usarLocal("Guardados só neste aparelho.");
+  if (!window.claude?.use) return abrirServidor();
   const demora = setTimeout(() => { $("aviso-dados").textContent = "Os dados guardados estão a demorar a abrir. Pode ler faturas, mas só confirma depois de abrirem."; }, 10000);
   const falhou = () => { clearTimeout(demora); $("aviso-dados").textContent = "Não foi possível abrir os dados guardados. Feche e volte a abrir a página."; };
   try {
@@ -254,13 +287,19 @@ async function lerFicheiro(f) {
 
 // ---------- IA ----------
 let sample = null;
+function ligarIA(s) { sample = s; if (atual) desenhar(); if ($("com-ia")) $("com-ia").hidden = false; }
 async function abrirIA() {
   try {
     const s = await window.claude?.use?.("sample");
-    if (s && (await s.limits()).images) { sample = s; if (atual) desenhar(); if ($("com-ia")) $("com-ia").hidden = false; }
+    if (s && (await s.limits()).images) ligarIA(s);
   } catch { /* sem IA nesta vista: fica só o QR */ }
 }
 async function perguntarIA() {
+  if (servidor) {
+    const f = new FormData();
+    f.append("ficheiro", imagemIA, "fatura.jpg"); f.append("completar_com_ia", "true");
+    return pedir("ler", f); // devolve também dados e autoliquidacao
+  }
   const j = await sample.json(HLJ.PEDIDO_IA, { images: [imagemIA], cache: false });
   if (!j?.e_fatura) throw new Error("A IA não reconheceu uma fatura nesta imagem.");
   return { dados: HLJ.dadosDaIA(j), autoliquidacao: !!j.autoliquidacao };
@@ -346,14 +385,20 @@ $("confirmar").onclick = async () => {
   const b = $("confirmar"), { dados: d, proposta: p } = calcular(), idF = idFatura(d), idP = idFornecedor(d);
   b.disabled = true; b.textContent = "A guardar…"; $("erro-gravar").innerHTML = "";
   try {
-    if (db && (await db.doc(`faturas/${idF}`).get()).exists) throw new Error("Este documento já foi lançado.");
-    const agora = new Date().toISOString();
-    await gravar("faturas", idF, { entidade: entidadeDe(d), confirmado_em: agora, dados: d, proposta: p });
-    const antes = guardado.fornecedores[idP] || {};
     let aprendeu = true;
-    try {
-      await gravar("fornecedores", idP, { nome: d.nome_emitente || antes.nome || "", conta_gasto: p.conta_gasto, deducao_iva: p.deducao_iva, vezes: (antes.vezes || 0) + 1, atualizado_em: agora });
-    } catch { aprendeu = false; }
+    if (servidor) {
+      await pedir("confirmar", { dados: d, nif_entidade: entidadeDe(d), conta_gasto: p.conta_gasto, deducao_iva: p.deducao_iva,
+        autoliquidacao: atual.autoliquidacao, nome_emitente: d.nome_emitente || p.fornecedor.nome, descritivo: d.descritivo });
+      await lerServidor().catch(() => {}); // já ficou gravado; a lista atualiza-se ao reabrir
+    } else {
+      if (db && (await db.doc(`faturas/${idF}`).get()).exists) throw new Error("Este documento já foi lançado.");
+      const agora = new Date().toISOString();
+      await gravar("faturas", idF, { entidade: entidadeDe(d), confirmado_em: agora, dados: d, proposta: p });
+      const antes = guardado.fornecedores[idP] || {};
+      try {
+        await gravar("fornecedores", idP, { nome: d.nome_emitente || antes.nome || "", conta_gasto: p.conta_gasto, deducao_iva: p.deducao_iva, vezes: (antes.vezes || 0) + 1, atualizado_em: agora });
+      } catch { aprendeu = false; }
+    }
     documento++; imagemIA = null; mostrar(null); desenharLista(); scrollTo(0, 0);
     estado(nota("ok", `Lançamento guardado. ${aprendeu ? `A próxima fatura deste fornecedor já vem com a conta ${p.conta_gasto}.` : "Não foi possível memorizar a conta deste fornecedor."}`));
   } catch (e) { $("erro-gravar").innerHTML = nota("erro", e.code ? "Não foi possível guardar. Verifique a ligação e tente de novo." : e.message); }

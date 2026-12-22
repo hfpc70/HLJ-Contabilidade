@@ -1,6 +1,8 @@
+import json
+
 from decimal import Decimal
 
-from app import armazem
+from app import armazem, armazem_pg
 from app.lancamento import propor
 from app.qr_at import ler_qr
 from tests.conftest import EMPRESA, FORNECEDOR, QR_SIMPLES
@@ -43,10 +45,13 @@ def test_aprende_com_confirmacao():
     assert armazem.ja_lancado(EMPRESA, d.chave_duplicado)
 
 
-def test_regra_do_cc_tem_prioridade(pasta_dados):
-    import json
-
-    (pasta_dados / "regras.json").write_text(json.dumps({EMPRESA: {FORNECEDOR: {"conta": "6262", "deducao": 100}}}))
+def test_regra_do_cc_tem_prioridade(dados_vazios, tmp_path):
+    if dados_vazios == "postgres":
+        with armazem_pg.ligacao() as c:
+            c.execute("""WITH e AS (INSERT INTO empresas (nif) VALUES (%s) RETURNING id)
+                         INSERT INTO regras (empresa_id, nif, conta) SELECT id, %s, '6262' FROM e""", (EMPRESA, FORNECEDOR))
+    else:
+        (tmp_path / "regras.json").write_text(json.dumps({EMPRESA: {FORNECEDOR: {"conta": "6262", "deducao": 100}}}))
     p = propor(ler_qr(QR_SIMPLES), EMPRESA)
     assert p["conta_gasto"] == "6262" and p["origem_sugestao"] == "regra do contabilista"
 

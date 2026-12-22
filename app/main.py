@@ -2,29 +2,46 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import armazem, leitor, ocr_ia
+from . import acesso, armazem, leitor, ocr_ia
 from .lancamento import propor
-from .modelo import DadosFatura, de_json
+from .modelo import DadosFatura, JaLancado, de_json
 from .qr_at import QRInvalido, ler_qr, separar_campos, validar
 
 ESTATICOS = Path(__file__).parent / "static"
 MOVEL = Path(__file__).resolve().parent.parent / "movel"
 TAMANHO_MAX = 15 * 1024 * 1024
 
-app = FastAPI(title="HLJ Contabilidade - protótipo de leitura de faturas")
+
+@asynccontextmanager
+async def arranque(_app: FastAPI):
+    acesso.confirmar_configuracao()
+    armazem.preparar()
+    yield
+    armazem.fechar()
+
+
+app = FastAPI(title="HLJ Contabilidade - protótipo de leitura de faturas", lifespan=arranque)
+app.middleware("http")(acesso.pedir_palavra_passe)
 app.mount("/static", StaticFiles(directory=ESTATICOS), name="static")
 app.mount("/movel", StaticFiles(directory=MOVEL, html=True), name="movel")  # app de telemóvel
 
 
+def _entidade(dados: DadosFatura, nif_entidade: str) -> str:
+    """Empresa onde a fatura é lançada: a indicada no ecrã ou, sem ela, o NIF do cliente na fatura."""
+    return nif_entidade.strip() or dados.nif_adquirente or "-"
+
+
 def _resultado(dados: DadosFatura, nif_entidade: str, autoliquidacao: bool = False,
                conta_gasto: str | None = None, deducao_iva: int | None = None) -> dict:
+    empresa = _entidade(dados, nif_entidade)
     campos = separar_campos(dados.texto_qr) if dados.texto_qr else None
     alertas = validar(dados, nif_entidade or None, campos)
     if dados.origem == "ia":
@@ -35,11 +52,11 @@ def _resultado(dados: DadosFatura, nif_entidade: str, autoliquidacao: bool = Fal
     if autoliquidacao:
         alertas.append({"nivel": "aviso",
                         "mensagem": "Fatura com autoliquidação: o IVA foi liquidado e deduzido à taxa normal do Continente."})
-    duplicado = armazem.ja_lancado(nif_entidade, dados.chave_duplicado)
+    duplicado = armazem.ja_lancado(empresa, dados.chave_duplicado)
     if duplicado:
         alertas.append({"nivel": "erro",
                         "mensagem": f"Documento já lançado em {duplicado['confirmado_em']} por {duplicado['confirmado_por']}."})
-    proposta = propor(dados, nif_entidade, conta_gasto, deducao_iva, autoliquidacao)
+    proposta = propor(dados, empresa, conta_gasto, deducao_iva, autoliquidacao)
     return {
         "dados": dados.para_json(),
         "autoliquidacao": autoliquidacao,
@@ -52,6 +69,13 @@ def _resultado(dados: DadosFatura, nif_entidade: str, autoliquidacao: bool = Fal
 @app.get("/")
 def pagina():
     return FileResponse(ESTATICOS / "index.html")
+
+
+@app.get("/saude")
+def saude():
+    """Para o alojamento saber se o servidor e a base de dados respondem. Não pede palavra-passe."""
+    armazem.verificar()
+    return {"ok": True}
 
 
 @app.get("/api/estado")
@@ -138,7 +162,7 @@ def repropor(p: PedidoProposta):
 
 
 @app.post("/api/confirmar")
-def confirmar(p: PedidoProposta):
+def confirmar(p: PedidoProposta, request: Request):
     dados = _dados_do_pedido(p)
     r = _resultado(dados, p.nif_entidade, p.autoliquidacao, p.conta_gasto, p.deducao_iva)
     if r["duplicado"]:
@@ -146,15 +170,39 @@ def confirmar(p: PedidoProposta):
     prop = r["proposta"]
     if prop["total_debito"] != prop["total_credito"]:
         raise HTTPException(422, "O lançamento não está equilibrado; corrija antes de confirmar.")
-    registo = armazem.confirmar(
-        p.nif_entidade,
-        dados.chave_duplicado,
-        {"nif": dados.nif_emitente, "nome": dados.nome_emitente,
-         "conta_gasto": prop["conta_gasto"], "deducao_iva": prop["deducao_iva"]},
-        {**prop, "origem_leitura": dados.origem},
-        p.utilizador,
-    )
+    try:
+        registo = armazem.confirmar(
+            _entidade(dados, p.nif_entidade),
+            dados.chave_duplicado,
+            {"nif": dados.nif_emitente, "nome": dados.nome_emitente,
+             "conta_gasto": prop["conta_gasto"], "deducao_iva": prop["deducao_iva"]},
+            {**prop, "origem_leitura": dados.origem},
+            request.state.utilizador or p.utilizador,
+            dados.para_json(),
+        )
+    except JaLancado:  # outra pessoa confirmou o mesmo documento entretanto
+        raise HTTPException(409, "Este documento já foi lançado.")
     return {"ok": True, "lancamento": registo}
+
+
+@app.get("/api/lancamentos")
+def lancamentos(request: Request):
+    """O que a app de telemóvel mostra: lançamentos confirmados e o que se aprendeu de cada fornecedor."""
+    return {"utilizador": request.state.utilizador, "base_de_dados": armazem.usa_postgres(),
+            "faturas": armazem.listar_faturas(), "fornecedores": armazem.listar_fornecedores()}
+
+
+class PedidoAnular(BaseModel):
+    entidade: str
+    chave: str
+    utilizador: str = "contabilista"
+
+
+@app.post("/api/anular")
+def anular(p: PedidoAnular, request: Request):
+    if not armazem.anular(p.entidade, p.chave, request.state.utilizador or p.utilizador):
+        raise HTTPException(404, "Este lançamento já não existe.")
+    return {"ok": True}
 
 
 @app.get("/api/contas")
