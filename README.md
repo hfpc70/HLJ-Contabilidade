@@ -57,11 +57,22 @@ Regras fixas do contabilista por fornecedor podem ser postas em `dados/regras.js
 { "509999999": { "512345678": { "conta": "6262", "deducao": 100, "nota": "Telecomunicações" } } }
 ```
 
+## App de telemóvel (`movel/`)
+
+Página para o iPhone (ou qualquer telemóvel): fotografa a fatura ou abre um PDF, lê o QR code no próprio aparelho,
+sugere o lançamento e guarda o que for confirmado. Não precisa do servidor Python.
+
+- Publicada como página privada no claude.ai, guarda os lançamentos na conta do dono e usa a IA do Claude para faturas sem QR.
+- Servida pelo protótipo, está em http://localhost:8000/movel/; aí guarda só no navegador e não tem leitura por IA.
+- As regras estão em `movel/contabilidade.js`, uma tradução das do Python. Ao mudar uma regra, mudar nos dois lados:
+  `tests/test_movel.py` compara os resultados (precisa do Node.js).
+- Não guarda a fotografia da fatura nem partilha dados com o ecrã do contabilista em `/`.
+
 ## Testes
 
 ```bash
 pip install -r requirements-dev.txt
-pytest
+python -m pytest
 ```
 
 ## Estrutura
